@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>সবজিওয়ালা অ্যাডমিন</title>
+    <meta name="description" content="দোকানদারের অর্ডার, দাম, মেমো প্রিন্ট ও হিসাব পরিচালনা অ্যাপ।" />
+    <meta property="og:title" content="সবজিওয়ালা অ্যাডমিন" />
+    <meta property="og:description" content="দোকানদারের অর্ডার, দাম, মেমো প্রিন্ট ও হিসাব পরিচালনা অ্যাপ।" />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#0B3D38" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="অ্যাডমিন" />
+    <link id="pwa-manifest-link" rel="manifest" href="/manifest-admin.json" />
+    <link id="pwa-apple-icon" rel="apple-touch-icon" href="/admin-apple-touch-icon.png" />
+    <link id="pwa-favicon" rel="icon" type="image/png" href="/admin-192x192.png" />
+    <script>
+      window.__pwaDeferredPrompt = null;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__pwaDeferredPrompt = e;
+        window.dispatchEvent(new Event('pwa-prompt-ready'));
+      });
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#F6F8F7] text-[#111B21] antialiased selection:bg-[#DCF8C6] selection:text-[#075E54]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

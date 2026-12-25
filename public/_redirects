@@ -1,0 +1,7 @@
+/customer /customer/index.html 200
+/customer/* /customer/index.html 200
+/rider /rider/index.html 200
+/rider/* /rider/index.html 200
+/admin /admin/index.html 200
+/admin/* /admin/index.html 200
+/* /index.html 200

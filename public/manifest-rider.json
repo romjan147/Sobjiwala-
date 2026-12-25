@@ -1,0 +1,33 @@
+{
+  "id": "/rider",
+  "name": "সবজিওয়ালা রাইডার",
+  "short_name": "রাইডার",
+  "description": "ডেলিভারি রাইডারের অর্ডার, রুট ও ক্যাশ হিসাব অ্যাপ।",
+  "start_url": "/rider?source=pwa_rider",
+  "scope": "/rider",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#128C7E",
+  "background_color": "#128C7E",
+  "lang": "bn",
+  "icons": [
+    {
+      "src": "/rider-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/rider-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/rider-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

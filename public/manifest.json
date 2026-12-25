@@ -1,0 +1,33 @@
+{
+  "id": "/customer",
+  "name": "সবজিওয়ালা — তাজা বাজার",
+  "short_name": "সবজিওয়ালা",
+  "description": "তাজা সবজি, মাছ, মাংস ও ফল অর্ডার করুন ঘরে বসেই।",
+  "start_url": "/customer?source=pwa_customer",
+  "scope": "/customer",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#075E54",
+  "background_color": "#075E54",
+  "lang": "bn",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

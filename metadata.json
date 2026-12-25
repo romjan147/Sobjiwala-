@@ -1,0 +1,6 @@
+{
+  "name": "সবজিওয়ালা",
+  "description": "সবজি বিক্রি ও অর্ডার ম্যানেজমেন্টের সহজ বাংলা অ্যাপ — কাস্টমার ও দোকানদার উভয়ের জন্য।",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

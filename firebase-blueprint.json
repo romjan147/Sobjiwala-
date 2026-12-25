@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Application user profile with server-enforced role.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["customer", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "phone", "email", "role", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Trusted admin/staff UID directory.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "addedBy", "createdAt"]
+    },
+    "Address": {
+      "title": "Address",
+      "description": "Saved customer delivery address with GPS coordinates.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "addressText": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "label", "addressText", "lat", "lng", "isDefault", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Vegetable product managed by admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 250000 },
+        "iconKey": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "enum": ["leafy", "fruit", "root", "spice"] },
+        "unit": { "type": "string", "enum": ["kg", "piece", "bundle", "hali", "dozen"] },
+        "price": { "type": "number" },
+        "yesterdayPrice": { "type": "number" },
+        "minOrder": { "type": "number" },
+        "stockQty": { "type": "number" },
+        "isAvailable": { "type": "boolean" },
+        "isHidden": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "imageUrl",
+        "iconKey",
+        "category",
+        "unit",
+        "price",
+        "yesterdayPrice",
+        "minOrder",
+        "stockQty",
+        "isAvailable",
+        "isHidden",
+        "sortOrder",
+        "updatedAt"
+      ]
+    },
+    "PriceHistory": {
+      "title": "PriceHistory",
+      "description": "Daily price snapshot per product.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 80 },
+        "price": { "type": "number" },
+        "dateKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "recordedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "productId", "productName", "price", "dateKey", "recordedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer vegetable order with strict state transitions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 24 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerPhone": { "type": "string", "minLength": 5, "maxLength": 20 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "deliveryType": { "type": "string", "enum": ["free", "paid"] },
+        "deliverySlot": { "type": "string", "maxLength": 100 },
+        "deliveryCharge": { "type": "number" },
+        "total": { "type": "number" },
+        "addressText": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "paymentMethod": { "type": "string", "enum": ["cod", "bkash", "nagad"] },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "on_the_way", "delivered", "rejected", "cancelled"]
+        },
+        "cancelReason": { "type": "string", "maxLength": 300 },
+        "cancelledBy": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "dispatchedAt": { "type": "string", "format": "date-time" },
+        "deliveredAt": { "type": "string", "format": "date-time" },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "orderNumber",
+        "userId",
+        "customerName",
+        "customerPhone",
+        "items",
+        "subtotal",
+        "deliveryType",
+        "deliverySlot",
+        "deliveryCharge",
+        "total",
+        "addressText",
+        "lat",
+        "lng",
+        "note",
+        "paymentMethod",
+        "status",
+        "cancelReason",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShopSettings": {
+      "title": "ShopSettings",
+      "description": "Global shop configuration managed by admin.",
+      "type": "object",
+      "properties": {
+        "isOpen": { "type": "boolean" },
+        "shopName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "whatsapp": { "type": "string", "maxLength": 20 },
+        "paidDeliveryCharge": { "type": "number" },
+        "freeDeliveryMinOrder": { "type": "number" },
+        "deliverySlots": { "type": "array" },
+        "priceStep": { "type": "number" },
+        "reminderMinutes": { "type": "number" },
+        "lastPriceUpdateAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "isOpen",
+        "shopName",
+        "phone",
+        "whatsapp",
+        "paidDeliveryCharge",
+        "freeDeliveryMinOrder",
+        "deliverySlots",
+        "priceStep",
+        "reminderMinutes",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles containing role and private contact information."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Admin/staff members keyed by Firebase Auth UID."
+    },
+    "/admin_emails/{emailId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Verified email allowlist for adding staff admins before first sign-in."
+    },
+    "/addresses/{addressId}": {
+      "schema": { "$ref": "#/entities/Address" },
+      "description": "Customer saved delivery addresses with GPS coordinates."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalog of vegetables with real-time prices and availability."
+    },
+    "/price_history/{historyId}": {
+      "schema": { "$ref": "#/entities/PriceHistory" },
+      "description": "Daily price records per product by YYYY-MM-DD dateKey."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders with strict state-machine security enforcement."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/ShopSettings" },
+      "description": "Shop operating switch, phone, delivery rules, and price step settings."
+    }
+  }
+}
