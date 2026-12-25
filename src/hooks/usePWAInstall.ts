@@ -63,10 +63,15 @@ export function usePWAInstall(portal: AppPortal = 'customer') {
         setIsInstalled(launchPortal === portal);
         setInWrongStandalone(launchPortal !== portal);
       } else {
-        // Legacy standalone window (installed before /customer scope separation):
-        // Treat only the customer app as matching; rider/admin opened inside it are NOT installed separately!
-        setIsInstalled(portal === 'customer');
-        setInWrongStandalone(portal !== 'customer');
+        const path = (window.location.pathname || '/').toLowerCase();
+        const inferredPortal: AppPortal =
+          path === '/admin' || path.startsWith('/admin/')
+            ? 'admin'
+            : path === '/rider' || path.startsWith('/rider/')
+              ? 'rider'
+              : 'customer';
+        setIsInstalled(inferredPortal === portal);
+        setInWrongStandalone(inferredPortal !== portal);
       }
     } else {
       setIsInstalled(false);

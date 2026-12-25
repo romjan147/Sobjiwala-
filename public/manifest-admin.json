@@ -1,14 +1,14 @@
 {
-  "id": "/admin",
+  "id": "/sobjiwala-admin",
   "name": "সবজিওয়ালা অ্যাডমিন",
-  "short_name": "অ্যাডমিন",
-  "description": "দোকানদারের অর্ডার, দাম, মেমো প্রিন্ট ও হিসাব পরিচালনা অ্যাপ।",
-  "start_url": "/admin?source=pwa_admin",
+  "short_name": "সবজিওয়ালা Admin",
+  "description": "স্টোর ম্যানেজমেন্ট, ইনভেন্টরি ও থার্মাল রিসিট প্যানেল",
+  "start_url": "/admin",
   "scope": "/admin",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#0B3D38",
-  "background_color": "#0B3D38",
+  "background_color": "#ffffff",
+  "theme_color": "#1e293b",
   "lang": "bn",
   "icons": [
     {

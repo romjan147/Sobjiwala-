@@ -1,14 +1,14 @@
 {
-  "id": "/rider",
+  "id": "/sobjiwala-rider",
   "name": "সবজিওয়ালা রাইডার",
-  "short_name": "রাইডার",
-  "description": "ডেলিভারি রাইডারের অর্ডার, রুট ও ক্যাশ হিসাব অ্যাপ।",
-  "start_url": "/rider?source=pwa_rider",
+  "short_name": "সবজিওয়ালা Rider",
+  "description": "ডেলিভারি রাইডার অ্যাপ — লাইভ জিপিএস ও অর্ডার ট্র্যাকিং",
+  "start_url": "/rider",
   "scope": "/rider",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#128C7E",
-  "background_color": "#128C7E",
+  "background_color": "#ffffff",
+  "theme_color": "#0f766e",
   "lang": "bn",
   "icons": [
     {

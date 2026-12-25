@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sobjiwala-pwa-v4';
+const CACHE_NAME = 'sobjiwala-pwa-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -6,6 +6,7 @@ const APP_SHELL = [
   '/rider/index.html',
   '/admin/index.html',
   '/manifest.json',
+  '/manifest-customer.json',
   '/manifest-rider.json',
   '/manifest-admin.json',
   '/pwa-192x192.png',
@@ -77,6 +78,7 @@ self.addEventListener('fetch', (event) => {
   // Always fetch manifests fresh so Chrome sees exact non-overlapping per-app manifests
   if (
     url.pathname.endsWith('manifest.json') ||
+    url.pathname.endsWith('manifest-customer.json') ||
     url.pathname.endsWith('manifest-rider.json') ||
     url.pathname.endsWith('manifest-admin.json')
   ) {
@@ -119,6 +121,29 @@ self.addEventListener('fetch', (event) => {
     url.hostname === 'fonts.gstatic.com';
 
   if (isSameOrigin || isFont) {
+    // Always fetch scripts and styles network-first so app updates appear immediately
+    const isCodeAsset =
+      isSameOrigin &&
+      (request.destination === 'script' ||
+        request.destination === 'style' ||
+        url.pathname.endsWith('.js') ||
+        url.pathname.endsWith('.css'));
+
+    if (isCodeAsset) {
+      event.respondWith(
+        fetch(request)
+          .then((response) => {
+            if (response && response.ok) {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => undefined);
+            }
+            return response;
+          })
+          .catch(() => caches.match(request))
+      );
+      return;
+    }
+
     event.respondWith(
       caches.match(request).then((cached) => {
         const networkFetch = fetch(request)

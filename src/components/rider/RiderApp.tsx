@@ -1,7 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  LogOut,
   MapPin,
   MessageCircle,
   PackageCheck,
@@ -9,13 +8,14 @@ import {
   RefreshCw,
   Truck,
   Banknote,
-  Store,
   Wallet,
   Send,
   Clock,
   CheckCircle2,
   XCircle,
+  ChevronLeft,
   ChevronRight,
+  User as UserIcon,
   X,
 } from 'lucide-react';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
@@ -36,7 +36,7 @@ import {
   isSchemaMissingError,
   mapCashHandoverRow,
   mapOrderRow,
-  mapSettingsRow,
+  mergeAllSettingsRows,
   supabase,
 } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
@@ -46,10 +46,11 @@ import { LocationMap } from '../LocationMap';
 import { Toast, type ToastMessage, type ToastTone } from '../Toast';
 import { LogoutConfirmModal } from '../LogoutConfirmModal';
 import { CallOptionsModal, type CallTarget } from '../CallOptionsModal';
-import { ProfileAvatarPicker } from '../ProfileAvatarPicker';
-import { PWAInstallButton } from '../PWAInstallButton';
+import { RiderProfileView } from './RiderProfileView';
 
-type RiderFilter = 'accepted' | 'on_the_way' | 'delivered';
+type RiderFilter = 'accepted' | 'on_the_way' | 'delivered' | 'cancelled';
+
+const FILTER_ORDER: RiderFilter[] = ['accepted', 'on_the_way', 'delivered', 'cancelled'];
 
 export const RiderApp: React.FC = () => {
   const { firebaseUser, profile, authReady, logout } = useAuth();
@@ -64,6 +65,7 @@ export const RiderApp: React.FC = () => {
   const [handoverNote, setHandoverNote] = useState('');
   const [submittingHandover, setSubmittingHandover] = useState(false);
   const [settings, setSettings] = useState<ShopSettings>({ ...DEFAULT_SETTINGS });
+  const [view, setView] = useState<'home' | 'profile'>('home');
   const [filter, setFilter] = useState<RiderFilter>('accepted');
   const [expandedMapId, setExpandedMapId] = useState<string | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
@@ -88,9 +90,13 @@ export const RiderApp: React.FC = () => {
 
   const scrollMapRef = useRef<Record<string, number>>({});
   const suppressSaveUntilRef = useRef(0);
-  const filterRef = useRef<RiderFilter>(filter);
+  const summaryTopRef = useRef<HTMLElement | null>(null);
+  const horizontalTrackRef = useRef<HTMLDivElement | null>(null);
+  const programmaticScrollUntilRef = useRef(0);
   const isFirstMountRef = useRef(true);
-  filterRef.current = filter;
+
+  const viewRef = useRef<'home' | 'profile'>(view);
+  viewRef.current = view;
 
   const riderOverlayKey = callTarget
     ? 'call'
@@ -102,13 +108,16 @@ export const RiderApp: React.FC = () => {
           ? 'logout'
           : detailOrderId
             ? 'detail'
-            : '';
+            : view === 'profile'
+              ? 'profile'
+              : '';
   const riderOverlayStateRef = useRef({
     callTarget,
     confirmDeliverOrder,
     showHandoverModal,
     showLogoutConfirm,
     detailOrderId,
+    view,
   });
   riderOverlayStateRef.current = {
     callTarget,
@@ -116,6 +125,7 @@ export const RiderApp: React.FC = () => {
     showHandoverModal,
     showLogoutConfirm,
     detailOrderId,
+    view,
   };
   const riderHistoryDepthRef = useRef(0);
   const riderPoppingRef = useRef(false);
@@ -125,7 +135,14 @@ export const RiderApp: React.FC = () => {
     const onPop = () => {
       if (riderHistoryDepthRef.current > 0) riderHistoryDepthRef.current -= 1;
       const s = riderOverlayStateRef.current;
-      if (!s.callTarget && !s.confirmDeliverOrder && !s.showHandoverModal && !s.showLogoutConfirm && !s.detailOrderId) {
+      if (
+        !s.callTarget &&
+        !s.confirmDeliverOrder &&
+        !s.showHandoverModal &&
+        !s.showLogoutConfirm &&
+        !s.detailOrderId &&
+        s.view !== 'profile'
+      ) {
         return;
       }
       riderPoppingRef.current = true;
@@ -134,6 +151,7 @@ export const RiderApp: React.FC = () => {
       else if (s.showHandoverModal) setShowHandoverModal(false);
       else if (s.showLogoutConfirm) setShowLogoutConfirm(false);
       else if (s.detailOrderId) setDetailOrderId(null);
+      else if (s.view === 'profile') setView('home');
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -154,18 +172,66 @@ export const RiderApp: React.FC = () => {
   useEffect(() => {
     const onScroll = () => {
       if (Date.now() < suppressSaveUntilRef.current) return;
-      scrollMapRef.current[filterRef.current] = window.scrollY;
+      const key = viewRef.current === 'profile' ? 'profile' : 'home';
+      scrollMapRef.current[key] = window.scrollY;
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  const switchFilter = (next: RiderFilter) => {
-    if (next === filter) return;
-    scrollMapRef.current[filter] = window.scrollY;
+  const openProfileView = () => {
+    if (view === 'profile') return;
+    scrollMapRef.current.home = window.scrollY;
     suppressSaveUntilRef.current = Date.now() + 240;
-    setFilter(next);
+    setView('profile');
   };
+
+  const closeProfileView = () => {
+    if (view !== 'profile') return;
+    suppressSaveUntilRef.current = Date.now() + 240;
+    setView('home');
+  };
+
+  const scrollTrackToFilter = (target: RiderFilter, behavior: ScrollBehavior = 'smooth') => {
+    const track = horizontalTrackRef.current;
+    if (!track) return;
+    const idx = FILTER_ORDER.indexOf(target);
+    if (idx < 0) return;
+    const targetLeft = idx * track.clientWidth;
+    if (behavior === 'smooth') {
+      programmaticScrollUntilRef.current = Date.now() + 600;
+    }
+    track.scrollTo({ left: targetLeft, behavior });
+  };
+
+  const handleTrackScroll = () => {
+    if (Date.now() < programmaticScrollUntilRef.current) return;
+    const track = horizontalTrackRef.current;
+    if (!track || track.clientWidth <= 0) return;
+    const idx = Math.max(
+      0,
+      Math.min(FILTER_ORDER.length - 1, Math.round(track.scrollLeft / track.clientWidth))
+    );
+    const next = FILTER_ORDER[idx];
+    if (next && next !== filter) {
+      setFilter(next);
+    }
+  };
+
+  const switchFilter = (next: RiderFilter) => {
+    setFilter(next);
+    window.requestAnimationFrame(() => {
+      scrollTrackToFilter(next, 'smooth');
+    });
+  };
+
+  useEffect(() => {
+    if (view !== 'home' || loading) return;
+    const raf = window.requestAnimationFrame(() => {
+      scrollTrackToFilter(filter, 'auto');
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [view, loading]);
 
   useLayoutEffect(() => {
     if (isFirstMountRef.current) {
@@ -174,15 +240,20 @@ export const RiderApp: React.FC = () => {
       const raf = window.requestAnimationFrame(scrollToTopInstant);
       return () => window.cancelAnimationFrame(raf);
     }
-    suppressSaveUntilRef.current = Date.now() + 240;
-    const savedY = scrollMapRef.current[filter];
+    suppressSaveUntilRef.current = Date.now() + 300;
+    if (view === 'profile') {
+      scrollToTopInstant();
+      const raf = window.requestAnimationFrame(scrollToTopInstant);
+      return () => window.cancelAnimationFrame(raf);
+    }
+    const savedY = scrollMapRef.current.home;
     if (savedY !== undefined && savedY > 0) {
       return restoreScrollPosition(savedY);
     }
     scrollToTopInstant();
     const raf = window.requestAnimationFrame(scrollToTopInstant);
     return () => window.cancelAnimationFrame(raf);
-  }, [filter]);
+  }, [view]);
 
   const showToast = (text: string, tone: ToastTone = 'success') => {
     setToast({ id: Date.now(), text, tone });
@@ -250,10 +321,11 @@ export const RiderApp: React.FC = () => {
       const { data, error } = await supabase
         .from('settings')
         .select('*')
-        .eq('id', 'shop')
-        .maybeSingle();
-      if (!active || error || !data) return;
-      setSettings(mapSettingsRow(data as Record<string, unknown>));
+        .in('id', ['shop', 'policies']);
+      if (!active || error || !data || data.length === 0) return;
+      setSettings((prev) =>
+        mergeAllSettingsRows(prev, data as Array<Record<string, unknown>>)
+      );
     };
 
     const loadCashHandovers = async () => {
@@ -323,6 +395,9 @@ export const RiderApp: React.FC = () => {
     const accepted = orders.filter((o) => o.status === 'accepted').length;
     const onTheWay = orders.filter((o) => o.status === 'on_the_way').length;
     const deliveredOrders = orders.filter((o) => o.status === 'delivered');
+    const cancelledOrders = orders.filter(
+      (o) => o.status === 'cancelled' || o.status === 'rejected'
+    );
     const deliveredToday = deliveredOrders.filter((o) =>
       isSameDay(o.deliveredAt || o.updatedAt || o.createdAt)
     );
@@ -346,6 +421,7 @@ export const RiderApp: React.FC = () => {
       accepted,
       onTheWay,
       deliveredCount: deliveredOrders.length,
+      cancelledCount: cancelledOrders.length,
       deliveredTodayCount: deliveredToday.length,
       deliveredTodayAmount,
       cashToCollect,
@@ -432,9 +508,16 @@ export const RiderApp: React.FC = () => {
     }
   };
 
-  const filteredOrders = useMemo(
-    () => orders.filter((o) => o.status === filter),
-    [orders, filter]
+  const groupedOrders = useMemo(
+    () => ({
+      accepted: orders.filter((o) => o.status === 'accepted'),
+      on_the_way: orders.filter((o) => o.status === 'on_the_way'),
+      delivered: orders.filter((o) => o.status === 'delivered'),
+      cancelled: orders.filter(
+        (o) => o.status === 'cancelled' || o.status === 'rejected'
+      ),
+    }),
+    [orders]
   );
 
   const handleDispatch = async (order: Order) => {
@@ -454,7 +537,7 @@ export const RiderApp: React.FC = () => {
         tr(`অর্ডার ${order.orderNumber}: ডেলিভারির পথে!`, `Order ${order.orderNumber}: On the way!`),
         'success'
       );
-      setFilter('on_the_way');
+      switchFilter('on_the_way');
     } catch (error) {
       showToast((error as Error)?.message || tr('স্ট্যাটাস আপডেট করা যায়নি।', 'Could not update status.'), 'error');
     } finally {
@@ -482,7 +565,7 @@ export const RiderApp: React.FC = () => {
         'success'
       );
       setConfirmDeliverOrder(null);
-      setFilter('delivered');
+      switchFilter('delivered');
     } catch (error) {
       showToast((error as Error)?.message || tr('ডেলিভারি সম্পন্ন করা যায়নি।', 'Could not complete delivery.'), 'error');
     } finally {
@@ -494,17 +577,15 @@ export const RiderApp: React.FC = () => {
     <div className="min-h-screen bg-[#F6F8F7] flex flex-col">
       {/* Rider Header */}
       <header className="sticky top-0 z-30 bg-[#075E54] text-white px-3 sm:px-4 h-16 flex items-center justify-between gap-2 shadow-sm">
-        <div className="flex items-center gap-2 min-w-0">
+        <button
+          type="button"
+          onClick={() => {
+            if (view === 'profile') closeProfileView();
+          }}
+          className="flex items-center gap-2 min-w-0 text-left"
+        >
           <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 overflow-hidden flex items-center justify-center shrink-0 ring-1 ring-white/25">
-            {profile?.avatarUrl ? (
-              <img
-                src={profile.avatarUrl}
-                alt={profile.name || tr('রাইডার', 'Rider')}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <Truck className="w-5 h-5 text-[#DCF8C6]" />
-            )}
+            <Truck className="w-5 h-5 text-[#DCF8C6]" />
           </div>
           <div className="min-w-0">
             <p className="text-base sm:text-lg font-bold leading-tight truncate">
@@ -512,7 +593,7 @@ export const RiderApp: React.FC = () => {
             </p>
             <p className="text-xs text-white/80 truncate">{profile?.name || tr('ডেলিভারি ম্যান', 'Delivery Rider')}</p>
           </div>
-        </div>
+        </button>
 
         <div className="flex items-center gap-1 shrink-0">
           <LanguageToggle variant="header" className="mr-0.5" />
@@ -549,59 +630,52 @@ export const RiderApp: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setShowLogoutConfirm(true)}
-            aria-label={tr('লগআউট', 'Log out')}
-            className="min-w-[38px] sm:min-w-[42px] min-h-[38px] sm:min-h-[42px] rounded-xl hover:bg-white/10 flex items-center justify-center"
+            onClick={() => (view === 'profile' ? closeProfileView() : openProfileView())}
+            aria-label={tr('রাইডার প্রোফাইল', 'Rider Profile')}
+            title={tr('প্রোফাইল, ছবি ও শর্তাবলী', 'Profile, Photo & Terms')}
+            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden flex items-center justify-center transition-colors shrink-0 ${
+              view === 'profile'
+                ? 'bg-white/25 ring-2 ring-[#DCF8C6] text-[#DCF8C6]'
+                : 'bg-white/10 hover:bg-white/20 text-white'
+            }`}
           >
-            <LogOut className="w-5 h-5" />
+            {profile?.avatarUrl ? (
+              <img
+                src={profile.avatarUrl}
+                alt={profile.name || tr('রাইডার প্রোফাইল', 'Rider Profile')}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <UserIcon className="w-5 h-5" />
+            )}
           </button>
         </div>
       </header>
 
       <main className="flex-1 w-full max-w-3xl mx-auto px-4 py-5 space-y-5 pb-16">
-        {/* Rider Profile & Photo Card */}
-        <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5">
-          <ProfileAvatarPicker fallbackIcon="rider" size="md" onToast={showToast} />
-        </div>
+        {view === 'profile' ? (
+          <RiderProfileView
+            settings={settings}
+            onBack={closeProfileView}
+            onCallShop={() =>
+              setCallTarget({
+                name: shopNameText(settings.shopName),
+                roleLabel: tr('দোকান', 'Shop'),
+                phone: settings.phone,
+                whatsapp: settings.whatsapp,
+                message: tr(
+                  `আসসালামু আলাইকুম, আমি রাইডার (${profile?.name || ''})। ডেলিভারি নিয়ে কথা বলতে চাই।`,
+                  `Assalamu Alaikum, I am rider (${profile?.name || ''}). Calling regarding a delivery.`
+                ),
+              })
+            }
+            onRequestLogout={() => setShowLogoutConfirm(true)}
+            onToast={showToast}
+          />
+        ) : (
+          <>
 
-        {/* One-Click Rider App Install Card */}
-        <PWAInstallButton portal="rider" variant="card" onToast={showToast} />
-
-        {/* KPI Summary */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-white rounded-3xl border border-slate-200 p-4 space-y-1">
-            <p className="text-xs text-[#54656F]">{tr('নতুন অ্যাসাইন', 'Assigned')}</p>
-            <p className="text-2xl font-bold text-[#111B21] tabular-nums">
-              {tr(`${num(counts.accepted)}টি`, num(counts.accepted))}
-            </p>
-          </div>
-          <div className="bg-white rounded-3xl border border-slate-200 p-4 space-y-1">
-            <p className="text-xs text-[#54656F]">{tr('ডেলিভারির পথে', 'On the way')}</p>
-            <p className="text-2xl font-bold text-[#128C7E] tabular-nums">
-              {tr(`${num(counts.onTheWay)}টি`, num(counts.onTheWay))}
-            </p>
-          </div>
-          <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-4 space-y-1">
-            <p className="text-xs text-emerald-800 font-semibold">{tr('আজকের ডেলিভারি', 'Delivered Today')}</p>
-            <p className="text-xl font-bold text-emerald-800 tabular-nums">
-              {taka(counts.deliveredTodayAmount)}
-            </p>
-            <p className="text-[11px] text-emerald-700 tabular-nums">
-              {tr(`${num(counts.deliveredTodayCount)}টি অর্ডার`, `${num(counts.deliveredTodayCount)} order(s)`)}
-            </p>
-          </div>
-          <div className="bg-[#E8F5E9] rounded-3xl p-4 space-y-1">
-            <p className="text-xs text-[#075E54] font-semibold flex items-center gap-1">
-              <Banknote className="w-3.5 h-3.5" />
-              {tr('সংগ্রহযোগ্য ক্যাশ', 'Cash to Collect')}
-            </p>
-            <p className="text-xl font-bold text-[#075E54] tabular-nums">
-              {taka(counts.cashToCollect)}
-            </p>
-          </div>
-        </div>
-
-        {/* Cash in Hand & Handover to Admin Card */}
+        {/* 1. Cash in Hand & Handover to Admin Card (Top Position) */}
         <section className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 space-y-3.5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-0.5">
@@ -614,11 +688,21 @@ export const RiderApp: React.FC = () => {
               <p className="text-3xl font-extrabold text-[#075E54] tabular-nums">
                 {taka(counts.cashInHand)}
               </p>
-              <p className="text-xs text-[#54656F] tabular-nums">
-                {tr(
-                  `মোট জমা গৃহীত: ${taka(counts.acceptedHandoverAmount)}`,
-                  `Total accepted by admin: ${taka(counts.acceptedHandoverAmount)}`
-                )}
+              <p className="text-xs text-[#54656F] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>
+                  {tr(
+                    `মোট জমা গৃহীত: ${taka(counts.acceptedHandoverAmount)}`,
+                    `Accepted: ${taka(counts.acceptedHandoverAmount)}`
+                  )}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 text-[#075E54] font-semibold">
+                  <Banknote className="w-3.5 h-3.5" />
+                  {tr(
+                    `সংগ্রহযোগ্য: ${taka(counts.cashToCollect)}`,
+                    `To collect: ${taka(counts.cashToCollect)}`
+                  )}
+                </span>
               </p>
             </div>
             <button
@@ -722,241 +806,422 @@ export const RiderApp: React.FC = () => {
           </div>
         )}
 
-        {/* Filter Tabs */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-200/70 rounded-2xl">
-          {[
-            { key: 'accepted' as const, label: tr(`নতুন (${num(counts.accepted)})`, `New (${num(counts.accepted)})`) },
-            { key: 'on_the_way' as const, label: tr(`পথে আছি (${num(counts.onTheWay)})`, `On way (${num(counts.onTheWay)})`) },
-            { key: 'delivered' as const, label: tr(`সম্পন্ন (${num(counts.deliveredCount)})`, `Done (${num(counts.deliveredCount)})`) },
-          ].map((tab) => (
+        {/* 2. Clickable Delivery Status Cards (Assigned / On the way / Delivered / Cancelled) */}
+        <section ref={summaryTopRef} className="space-y-2.5 scroll-mt-20">
+          <p className="text-xs font-bold text-[#54656F] px-1">
+            {tr('ডেলিভারি হিসাব (কার্ডে চাপ দিন বা নিচে ডানে-বামে সোয়াইপ করুন)', 'Delivery Summary (tap a card or swipe horizontally below)')}
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <button
-              key={tab.key}
               type="button"
-              onClick={() => switchFilter(tab.key)}
-              className={`min-h-[44px] rounded-xl text-sm font-bold transition-colors tabular-nums ${
-                filter === tab.key
-                  ? 'bg-white text-[#075E54] shadow-sm'
-                  : 'text-[#54656F] hover:text-[#111B21]'
+              onClick={() => switchFilter('accepted')}
+              className={`text-left rounded-3xl border p-4 space-y-1 transition-all active:scale-[0.98] ${
+                filter === 'accepted'
+                  ? 'bg-[#E8F5E9] border-[#075E54] ring-2 ring-[#075E54]/20 shadow-sm'
+                  : 'bg-white border-slate-200 hover:border-[#128C7E]/60'
               }`}
             >
-              {tab.label}
+              <p className="text-xs font-semibold text-[#54656F]">
+                {tr('অ্যাসাইন (বাকি)', 'Assigned')}
+              </p>
+              <p className="text-2xl font-bold text-[#111B21] tabular-nums">
+                {tr(`${num(counts.accepted)}টি`, num(counts.accepted))}
+              </p>
+              <p className="text-[11px] font-semibold text-[#075E54]">
+                {tr('তালিকা দেখুন →', 'View list →')}
+              </p>
             </button>
-          ))}
-        </div>
 
-        {/* Orders List */}
+            <button
+              type="button"
+              onClick={() => switchFilter('on_the_way')}
+              className={`text-left rounded-3xl border p-4 space-y-1 transition-all active:scale-[0.98] ${
+                filter === 'on_the_way'
+                  ? 'bg-teal-50 border-[#128C7E] ring-2 ring-[#128C7E]/25 shadow-sm'
+                  : 'bg-white border-slate-200 hover:border-[#128C7E]/60'
+              }`}
+            >
+              <p className="text-xs font-semibold text-[#54656F]">
+                {tr('ডেলিভারির পথে', 'On the way')}
+              </p>
+              <p className="text-2xl font-bold text-[#128C7E] tabular-nums">
+                {tr(`${num(counts.onTheWay)}টি`, num(counts.onTheWay))}
+              </p>
+              <p className="text-[11px] font-semibold text-[#128C7E]">
+                {tr('তালিকা দেখুন →', 'View list →')}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => switchFilter('delivered')}
+              className={`text-left rounded-3xl border p-4 space-y-1 transition-all active:scale-[0.98] ${
+                filter === 'delivered'
+                  ? 'bg-emerald-100/80 border-emerald-600 ring-2 ring-emerald-500/20 shadow-sm'
+                  : 'bg-emerald-50/70 border-emerald-200 hover:border-emerald-400'
+              }`}
+            >
+              <p className="text-xs font-semibold text-emerald-800">
+                {tr('সম্পন্ন (দিয়েছি)', 'Delivered')}
+              </p>
+              <p className="text-2xl font-bold text-emerald-800 tabular-nums">
+                {tr(`${num(counts.deliveredCount)}টি`, num(counts.deliveredCount))}
+              </p>
+              <p className="text-[11px] font-semibold text-emerald-700 tabular-nums">
+                {tr(
+                  `আজ: ${taka(counts.deliveredTodayAmount)}`,
+                  `Today: ${taka(counts.deliveredTodayAmount)}`
+                )}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => switchFilter('cancelled')}
+              className={`text-left rounded-3xl border p-4 space-y-1 transition-all active:scale-[0.98] ${
+                filter === 'cancelled'
+                  ? 'bg-red-100/80 border-red-600 ring-2 ring-red-500/20 shadow-sm'
+                  : 'bg-red-50/60 border-red-200 hover:border-red-400'
+              }`}
+            >
+              <p className="text-xs font-semibold text-red-800">
+                {tr('বাতিল / প্রত্যাখ্যাত', 'Cancelled')}
+              </p>
+              <p className="text-2xl font-bold text-red-800 tabular-nums">
+                {tr(`${num(counts.cancelledCount)}টি`, num(counts.cancelledCount))}
+              </p>
+              <p className="text-[11px] font-semibold text-red-700">
+                {tr('আইডি দেখুন →', 'View IDs →')}
+              </p>
+            </button>
+          </div>
+        </section>
+
+        {/* 3. All 4 Horizontal Order Panels (Swipe or Tap Card — Zero Vertical Jump) */}
         {loading ? (
           <div className="space-y-3">
             {[1, 2].map((i) => (
               <div key={i} className="bg-white rounded-3xl border border-slate-200 p-5 h-44 animate-pulse" />
             ))}
           </div>
-        ) : filteredOrders.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center space-y-2">
-            <Store className="w-10 h-10 text-slate-300 mx-auto" />
-            <p className="text-lg font-bold text-[#111B21]">
-              {tr('এই তালিকায় কোনো ডেলিভারি নেই', 'No deliveries in this list')}
-            </p>
-            <p className="text-sm text-[#54656F]">
-              {tr(
-                'দোকানদার আপনাকে অর্ডার অ্যাসাইন করলে এখানে সাথে সাথে চলে আসবে।',
-                'Orders assigned to you by the shop will appear here instantly.'
-              )}
-            </p>
-          </div>
         ) : (
-          <div className={filter === 'delivered' ? 'space-y-2.5' : 'space-y-4'}>
-            {filteredOrders.map((order) => {
-              if (filter === 'delivered') {
-                return (
-                  <button
-                    key={order.id}
-                    type="button"
-                    onClick={() => {
-                      setDetailMapOpen(false);
-                      setDetailOrderId(order.id);
-                    }}
-                    className="w-full text-left bg-white hover:bg-slate-50 rounded-2xl border border-slate-200 hover:border-[#128C7E]/50 px-4 py-3.5 flex items-start justify-between gap-3 transition-all active:scale-[0.99] shadow-sm"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="text-sm sm:text-base font-bold text-[#111B21] leading-snug">
-                        <span className="tabular-nums text-[#075E54]">{order.orderNumber}</span>
-                        <span className="text-slate-300 mx-1.5">·</span>
-                        <span>{order.customerName}</span>
-                      </p>
-                      <p className="text-xs text-[#54656F] flex items-start gap-1 leading-snug">
-                        <MapPin className="w-3.5 h-3.5 text-[#075E54] shrink-0 mt-0.5" />
-                        <span className="line-clamp-1">{order.addressText}</span>
-                      </p>
-                    </div>
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <span className="text-sm sm:text-base font-extrabold text-[#075E54] tabular-nums">
-                        {taka(order.total)}
-                      </span>
-                      <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#075E54]">
-                        {tr('আরও বিস্তারিত', 'More details')}
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </span>
-                    </div>
-                  </button>
-                );
-              }
-
-              const isMapOpen = expandedMapId === order.id;
-              const busy = busyId === order.id;
+          <div
+            ref={horizontalTrackRef}
+            onScroll={handleTrackScroll}
+            className="flex overflow-x-auto snap-x snap-mandatory items-start no-scrollbar w-full"
+          >
+            {(
+              [
+                {
+                  key: 'accepted' as RiderFilter,
+                  title: tr(
+                    `অ্যাসাইন করা অর্ডার (${num(counts.accepted)}টি)`,
+                    `Assigned Orders (${num(counts.accepted)})`
+                  ),
+                  emptyText: tr('এখন কোনো অ্যাসাইন করা অর্ডার নেই', 'No assigned orders right now'),
+                  accentClass: 'text-[#075E54]',
+                  list: groupedOrders.accepted,
+                  compact: false,
+                },
+                {
+                  key: 'on_the_way' as RiderFilter,
+                  title: tr(
+                    `ডেলিভারির পথে (${num(counts.onTheWay)}টি)`,
+                    `Orders on the Way (${num(counts.onTheWay)})`
+                  ),
+                  emptyText: tr('এখন ডেলিভারির পথে কোনো অর্ডার নেই', 'No orders on the way right now'),
+                  accentClass: 'text-[#128C7E]',
+                  list: groupedOrders.on_the_way,
+                  compact: false,
+                },
+                {
+                  key: 'delivered' as RiderFilter,
+                  title: tr(
+                    `সম্পন্ন অর্ডার (${num(counts.deliveredCount)}টি)`,
+                    `Completed Orders (${num(counts.deliveredCount)})`
+                  ),
+                  emptyText: tr('এখনও কোনো ডেলিভারি সম্পন্ন হয়নি', 'No completed orders yet'),
+                  accentClass: 'text-emerald-800',
+                  list: groupedOrders.delivered,
+                  compact: true,
+                },
+                {
+                  key: 'cancelled' as RiderFilter,
+                  title: tr(
+                    `বাতিল / প্রত্যাখ্যাত (${num(counts.cancelledCount)}টি)`,
+                    `Cancelled / Rejected (${num(counts.cancelledCount)})`
+                  ),
+                  emptyText: tr('কোনো বাতিল বা প্রত্যাখ্যাত অর্ডার নেই', 'No cancelled or rejected orders'),
+                  accentClass: 'text-red-800',
+                  list: groupedOrders.cancelled,
+                  compact: true,
+                },
+              ] as const
+            ).map((sec, idx) => {
+              const isSelected = filter === sec.key;
+              const prevFilter = idx > 0 ? FILTER_ORDER[idx - 1] : null;
+              const nextFilter = idx < FILTER_ORDER.length - 1 ? FILTER_ORDER[idx + 1] : null;
               return (
-                <article
-                  key={order.id}
-                  className="bg-white rounded-3xl border border-slate-200 p-5 space-y-4"
+                <section
+                  key={sec.key}
+                  className={`w-full shrink-0 snap-start space-y-3 ${
+                    isSelected ? '' : 'max-h-[280px] overflow-hidden'
+                  }`}
                 >
-                  {/* Header */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-lg font-bold text-[#111B21] tabular-nums">
-                          {order.orderNumber}
-                        </h3>
-                        <span aria-hidden="true" className="text-slate-300">·</span>
-                        <span className="text-sm font-bold text-[#075E54]">
-                          {statusLabel(order.status)}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#54656F] mt-0.5">
-                        {time(order.createdAt)} · {slotLabel(order.deliverySlot)}
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-2xl font-bold text-[#075E54] tabular-nums">
-                        {taka(order.total)}
-                      </p>
-                      <p className="text-[11px] font-semibold text-[#54656F]">
-                        {order.paymentMethod === 'cod' ? tr('ক্যাশ অন ডেলিভারি', 'Cash on Delivery') : order.paymentMethod.toUpperCase()}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Customer Info */}
-                  <div className="p-4 rounded-2xl bg-[#F6F8F7] space-y-3">
-                    <div className="space-y-1">
-                      <p className="font-bold text-[#111B21] text-base">{order.customerName}</p>
-                      <p className="text-sm text-[#54656F] tabular-nums">{order.customerPhone}</p>
-                      <p className="text-sm text-[#111B21] leading-snug flex items-start gap-1.5 pt-0.5">
-                        <MapPin className="w-4 h-4 text-[#075E54] shrink-0 mt-0.5" />
-                        <span>{order.addressText}</span>
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
+                  <div
+                    className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl border ${
+                      sec.key === 'cancelled'
+                        ? 'bg-red-50 border-red-200'
+                        : sec.key === 'delivered'
+                          ? 'bg-emerald-50 border-emerald-200'
+                          : sec.key === 'on_the_way'
+                            ? 'bg-teal-50/70 border-teal-200'
+                            : 'bg-[#E8F5E9] border-[#075E54]/30'
+                    }`}
+                  >
+                    <h2 className={`text-sm sm:text-base font-bold truncate ${sec.accentClass}`}>
+                      {sec.title}
+                    </h2>
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
-                        onClick={() =>
-                          setCallTarget({
-                            name: order.customerName,
-                            roleLabel: tr('কাস্টমার', 'Customer'),
-                            phone: order.customerPhone,
-                            whatsapp: order.customerPhone,
-                            message: tr(
-                              `আসসালামু আলাইকুম ${order.customerName}, আমি সবজিওয়ালার ডেলিভারি রাইডার (${profile?.name || ''})। আপনার অর্ডার ${order.orderNumber} নিয়ে আসছি।`,
-                              `Assalamu Alaikum ${order.customerName}, I am your Sobjiwala delivery rider (${profile?.name || ''}). I am coming with order ${order.orderNumber}.`
-                            ),
-                          })
-                        }
-                        className="min-h-[46px] rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-[#111B21] font-bold text-sm flex items-center justify-center gap-1.5"
+                        disabled={!prevFilter}
+                        onClick={() => prevFilter && switchFilter(prevFilter)}
+                        aria-label={tr('আগের সেকশন', 'Previous section')}
+                        className="w-8 h-8 rounded-xl bg-white/80 hover:bg-white border border-black/5 flex items-center justify-center text-[#111B21] disabled:opacity-35 disabled:cursor-not-allowed"
                       >
-                        <Phone className="w-4 h-4 text-[#075E54]" />
-                        {tr('কল করুন', 'Call')}
+                        <ChevronLeft className="w-4 h-4" />
                       </button>
-                      <a
-                        href={buildWhatsAppLink(
-                          order.customerPhone,
-                          tr(
-                            `আসসালামু আলাইকুম ${order.customerName}, আমি সবজিওয়ালার ডেলিভারি রাইডার (${profile?.name || ''})। আপনার অর্ডার ${order.orderNumber} নিয়ে আসছি।`,
-                            `Assalamu Alaikum ${order.customerName}, I am your Sobjiwala delivery rider (${profile?.name || ''}). I am coming with order ${order.orderNumber}.`
-                          )
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[46px] rounded-xl bg-[#E8F5E9] text-[#075E54] font-bold text-sm flex items-center justify-center gap-1.5"
+                      <button
+                        type="button"
+                        disabled={!nextFilter}
+                        onClick={() => nextFilter && switchFilter(nextFilter)}
+                        aria-label={tr('পরের সেকশন', 'Next section')}
+                        className="w-8 h-8 rounded-xl bg-white/80 hover:bg-white border border-black/5 flex items-center justify-center text-[#111B21] disabled:opacity-35 disabled:cursor-not-allowed"
                       >
-                        <MessageCircle className="w-4 h-4" />
-                        {tr('হোয়াটসঅ্যাপ', 'WhatsApp')}
-                      </a>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
 
-                  {/* Map + Navigate */}
-                  <div className="space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedMapId(isMapOpen ? null : order.id)}
-                      className="text-sm font-semibold text-[#128C7E] hover:underline flex items-center gap-1.5"
-                    >
-                      <MapPin className="w-4 h-4" />
-                      {isMapOpen
-                        ? tr('ম্যাপ লুকান', 'Hide map')
-                        : tr('ম্যাপ ও Google Maps নেভিগেশন খুলুন', 'Open Map & Google Maps Navigation')}
-                    </button>
-                    {isMapOpen && (
-                      <LocationMap
-                        lat={order.lat}
-                        lng={order.lng}
-                        readonly
-                        showNavigateButton
-                        heightClass="h-52"
-                      />
-                    )}
-                  </div>
+                  {sec.list.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-[#54656F]">
+                      {sec.emptyText}
+                    </div>
+                  ) : (
+                    <div className={sec.compact ? 'space-y-2.5' : 'space-y-4'}>
+                      {sec.list.map((order) => {
+                        if (sec.compact) {
+                          const isCancelled = sec.key === 'cancelled';
+                          return (
+                            <button
+                              key={order.id}
+                              type="button"
+                              onClick={() => {
+                                setDetailMapOpen(false);
+                                setDetailOrderId(order.id);
+                              }}
+                              className={`w-full text-left bg-white hover:bg-slate-50 rounded-2xl border px-4 py-3.5 flex items-start justify-between gap-3 transition-all active:scale-[0.99] shadow-sm ${
+                                isCancelled
+                                  ? 'border-red-200 hover:border-red-400'
+                                  : 'border-slate-200 hover:border-[#128C7E]/50'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <p className="text-sm sm:text-base font-bold text-[#111B21] leading-snug">
+                                  <span className={`tabular-nums ${isCancelled ? 'text-red-700' : 'text-[#075E54]'}`}>
+                                    {order.orderNumber}
+                                  </span>
+                                  <span className="text-slate-300 mx-1.5">·</span>
+                                  <span>{order.customerName}</span>
+                                </p>
+                                <p className="text-xs text-[#54656F] flex items-start gap-1 leading-snug">
+                                  <MapPin className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${isCancelled ? 'text-red-600' : 'text-[#075E54]'}`} />
+                                  <span className="line-clamp-1">{order.addressText}</span>
+                                </p>
+                                {isCancelled && order.cancelReason && (
+                                  <p className="text-xs text-red-700 font-medium line-clamp-1">
+                                    {tr('কারণ', 'Reason')}: {order.cancelReason}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex flex-col items-end gap-1 shrink-0">
+                                <span className={`text-sm sm:text-base font-extrabold tabular-nums ${isCancelled ? 'text-red-700' : 'text-[#075E54]'}`}>
+                                  {taka(order.total)}
+                                </span>
+                                <span className={`inline-flex items-center gap-0.5 text-[11px] font-bold ${isCancelled ? 'text-red-700' : 'text-[#075E54]'}`}>
+                                  {isCancelled
+                                    ? statusLabel(order.status)
+                                    : tr('আরও বিস্তারিত', 'More details')}
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        }
 
-                  {/* Items list */}
-                  <div className="border-t border-slate-100 pt-3 space-y-1.5 text-sm">
-                    {order.items.map((item, idx) => (
-                      <div key={`${item.productId}-${idx}`} className="flex justify-between gap-2">
-                        <span className="text-[#111B21]">
-                          <span className="font-semibold">{productName(item.productId, item.name)}</span> —{' '}
-                          {qty(item.qty, item.unit)}
-                        </span>
-                        <span className="font-semibold text-[#111B21] tabular-nums shrink-0">
-                          {taka(item.lineTotal)}
-                        </span>
-                      </div>
-                    ))}
-                    {order.note && (
-                      <p className="text-sm text-amber-900 bg-amber-50 rounded-xl px-3 py-2 mt-2">
-                        {tr('কাস্টমারের নোট', 'Customer note')}: {order.note}
-                      </p>
-                    )}
-                  </div>
+                        const isMapOpen = expandedMapId === order.id;
+                        const busy = busyId === order.id;
+                        return (
+                          <article
+                            key={order.id}
+                            className="bg-white rounded-3xl border border-slate-200 p-5 space-y-4"
+                          >
+                            {/* Header */}
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <h3 className="text-lg font-bold text-[#111B21] tabular-nums">
+                                    {order.orderNumber}
+                                  </h3>
+                                  <span aria-hidden="true" className="text-slate-300">·</span>
+                                  <span className="text-sm font-bold text-[#075E54]">
+                                    {statusLabel(order.status)}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-[#54656F] mt-0.5">
+                                  {time(order.createdAt)} · {slotLabel(order.deliverySlot)}
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <p className="text-2xl font-bold text-[#075E54] tabular-nums">
+                                  {taka(order.total)}
+                                </p>
+                                <p className="text-[11px] font-semibold text-[#54656F]">
+                                  {order.paymentMethod === 'cod' ? tr('ক্যাশ অন ডেলিভারি', 'Cash on Delivery') : order.paymentMethod.toUpperCase()}
+                                </p>
+                              </div>
+                            </div>
 
-                  {/* Primary Action */}
-                  {order.status === 'accepted' && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleDispatch(order)}
-                      className="w-full min-h-[54px] rounded-2xl bg-[#128C7E] hover:bg-[#0e7468] text-white font-bold text-base flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                    >
-                      <Truck className="w-5 h-5" />
-                      {busy
-                        ? tr('আপডেট হচ্ছে...', 'Updating...')
-                        : tr('পণ্য নিয়ে বের হয়েছি', 'Start Delivery')}
-                    </button>
+                            {/* Customer Info */}
+                            <div className="p-4 rounded-2xl bg-[#F6F8F7] space-y-3">
+                              <div className="space-y-1">
+                                <p className="font-bold text-[#111B21] text-base">{order.customerName}</p>
+                                <p className="text-sm text-[#54656F] tabular-nums">{order.customerPhone}</p>
+                                <p className="text-sm text-[#111B21] leading-snug flex items-start gap-1.5 pt-0.5">
+                                  <MapPin className="w-4 h-4 text-[#075E54] shrink-0 mt-0.5" />
+                                  <span>{order.addressText}</span>
+                                </p>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCallTarget({
+                                      name: order.customerName,
+                                      roleLabel: tr('কাস্টমার', 'Customer'),
+                                      phone: order.customerPhone,
+                                      whatsapp: order.customerPhone,
+                                      message: tr(
+                                        `আসসালামু আলাইকুম ${order.customerName}, আমি সবজিওয়ালার ডেলিভারি রাইডার (${profile?.name || ''})। আপনার অর্ডার ${order.orderNumber} নিয়ে আসছি।`,
+                                        `Assalamu Alaikum ${order.customerName}, I am your Sobjiwala delivery rider (${profile?.name || ''}). I am coming with order ${order.orderNumber}.`
+                                      ),
+                                    })
+                                  }
+                                  className="min-h-[46px] rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-[#111B21] font-bold text-sm flex items-center justify-center gap-1.5"
+                                >
+                                  <Phone className="w-4 h-4 text-[#075E54]" />
+                                  {tr('কল করুন', 'Call')}
+                                </button>
+                                <a
+                                  href={buildWhatsAppLink(
+                                    order.customerPhone,
+                                    tr(
+                                      `আসসালামু আলাইকুম ${order.customerName}, আমি সবজিওয়ালার ডেলিভারি রাইডার (${profile?.name || ''})। আপনার অর্ডার ${order.orderNumber} নিয়ে আসছি।`,
+                                      `Assalamu Alaikum ${order.customerName}, I am your Sobjiwala delivery rider (${profile?.name || ''}). I am coming with order ${order.orderNumber}.`
+                                    )
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[46px] rounded-xl bg-[#E8F5E9] text-[#075E54] font-bold text-sm flex items-center justify-center gap-1.5"
+                                >
+                                  <MessageCircle className="w-4 h-4" />
+                                  {tr('হোয়াটসঅ্যাপ', 'WhatsApp')}
+                                </a>
+                              </div>
+                            </div>
+
+                            {/* Map + Navigate */}
+                            <div className="space-y-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedMapId(isMapOpen ? null : order.id)}
+                                className="text-sm font-semibold text-[#128C7E] hover:underline flex items-center gap-1.5"
+                              >
+                                <MapPin className="w-4 h-4" />
+                                {isMapOpen
+                                  ? tr('ম্যাপ লুকান', 'Hide map')
+                                  : tr('ম্যাপ ও Google Maps নেভিগেশন খুলুন', 'Open Map & Google Maps Navigation')}
+                              </button>
+                              {isMapOpen && (
+                                <LocationMap
+                                  lat={order.lat}
+                                  lng={order.lng}
+                                  readonly
+                                  showNavigateButton
+                                  heightClass="h-52"
+                                />
+                              )}
+                            </div>
+
+                            {/* Items list */}
+                            <div className="border-t border-slate-100 pt-3 space-y-1.5 text-sm">
+                              {order.items.map((item, idx) => (
+                                <div key={`${item.productId}-${idx}`} className="flex justify-between gap-2">
+                                  <span className="text-[#111B21]">
+                                    <span className="font-semibold">{productName(item.productId, item.name)}</span> —{' '}
+                                    {qty(item.qty, item.unit)}
+                                  </span>
+                                  <span className="font-semibold text-[#111B21] tabular-nums shrink-0">
+                                    {taka(item.lineTotal)}
+                                  </span>
+                                </div>
+                              ))}
+                              {order.note && (
+                                <p className="text-sm text-amber-900 bg-amber-50 rounded-xl px-3 py-2 mt-2">
+                                  {tr('কাস্টমারের নোট', 'Customer note')}: {order.note}
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Primary Action */}
+                            {order.status === 'accepted' && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleDispatch(order)}
+                                className="w-full min-h-[54px] rounded-2xl bg-[#128C7E] hover:bg-[#0e7468] text-white font-bold text-base flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                              >
+                                <Truck className="w-5 h-5" />
+                                {busy
+                                  ? tr('আপডেট হচ্ছে...', 'Updating...')
+                                  : tr('পণ্য নিয়ে বের হয়েছি', 'Start Delivery')}
+                              </button>
+                            )}
+
+                            {order.status === 'on_the_way' && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setConfirmDeliverOrder(order)}
+                                className="w-full min-h-[54px] rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-base flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                              >
+                                <PackageCheck className="w-5 h-5" />
+                                {tr('ডেলিভারি সম্পন্ন করুন', 'Mark as Delivered')}
+                              </button>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
                   )}
-
-                  {order.status === 'on_the_way' && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setConfirmDeliverOrder(order)}
-                      className="w-full min-h-[54px] rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-base flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                    >
-                      <PackageCheck className="w-5 h-5" />
-                      {tr('ডেলিভারি সম্পন্ন করুন', 'Mark as Delivered')}
-                    </button>
-                  )}
-                </article>
+                </section>
               );
             })}
           </div>
+        )}
+          </>
         )}
       </main>
 

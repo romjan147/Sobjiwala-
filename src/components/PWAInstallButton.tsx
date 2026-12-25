@@ -58,16 +58,6 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   };
 
   if (isInstalled) {
-    if (variant === 'card') {
-      return (
-        <div
-          className={`rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center gap-2.5 text-sm font-bold text-emerald-800 ${className}`}
-        >
-          <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600" />
-          <span>{tr(`${portalLabel} ফোনে ইনস্টল করা আছে`, `${portalLabel} is installed`)}</span>
-        </div>
-      );
-    }
     return null;
   }
 
